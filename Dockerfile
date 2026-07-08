@@ -8,4 +8,5 @@ RUN pip install --no-cache-dir --upgrade -r /app/requirements.txt
 
 COPY ./main.py /app/main.py
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "10000"]
+# This allows Uvicorn to dynamically adapt to whatever port Render opens
+CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-10000}"]
