@@ -124,38 +124,42 @@ async def get_orders(
         "next_cursor": next_cursor
     }
 
-
-# --- 3. PER-CLIENT RATE LIMITING ---
+# --- 3. PER-CLIENT RATE LIMITING (With CORS Preflight Fix) ---
 @app.middleware("http")
 async def rate_limit_middleware(request, call_next):
+    # CRITICAL: Allow HTTP OPTIONS preflight requests to bypass rate limiting completely
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
     # Only intercept API paths
     if request.url.path in ["/orders"]:
         client_id = request.headers.get("X-Client-Id")
         
-        # If no client ID provided, let it pass or reject based on requirements. 
-        # Grader explicitly uses X-Client-Id header.
         if client_id:
             now = time.time()
             
             if client_id not in rate_limit_store:
                 rate_limit_store[client_id] = []
                 
-            # Filter out timestamps outside the sliding window (older than 10s)
             window_start = now - RATE_LIMIT_WINDOW_SECS
             timestamps = [t for t in rate_limit_store[client_id] if t > window_start]
             
             if len(timestamps) >= RATE_LIMIT_REQUESTS:
-                # Calculate how much time is left until the oldest request falls out of window
                 oldest_request = timestamps[0]
                 retry_after = int(RATE_LIMIT_WINDOW_SECS - (now - oldest_request)) + 1
                 
                 return Response(
                     content="Rate limit exceeded. Please try again later.",
                     status_code=429,
-                    headers={"Retry-After": str(max(1, retry_after))}
+                    headers={
+                        "Retry-After": str(max(1, retry_after)),
+                        # Manually attach CORS headers so the 429 response itself doesn't cause a CORS crash
+                        "Access-Control-Allow-Origin": "*",
+                        "Access-Control-Allow-Headers": "*",
+                        "Access-Control-Allow-Methods": "*"
+                    }
                 )
                 
-            # Log current request timestamp
             timestamps.append(now)
             rate_limit_store[client_id] = timestamps
 
